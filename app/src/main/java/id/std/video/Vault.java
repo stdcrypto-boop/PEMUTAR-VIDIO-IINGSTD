@@ -26,10 +26,10 @@ final class Vault {
  }finally{if(tmp.exists())tmp.delete();}
  }
  File[] entries(){File[] files=directory.listFiles((dir,name)->name.endsWith(".enc"));return files==null?new File[0]:files;}
- void restore(File source,android.content.Context context,String name) throws Exception {
+ void restore(File source,android.content.Context context,String name,String mime) throws Exception {
  android.content.ContentResolver resolver=context.getContentResolver();
  android.content.ContentValues values=new android.content.ContentValues();
- values.put("_display_name",name);values.put("mime_type","video/mp4");values.put("relative_path","Movies/IING STD Restored/");values.put("is_pending",1);
+ values.put("_display_name",name);values.put("mime_type",mime!=null&&mime.startsWith("video/")?mime:"video/*");values.put("relative_path","Movies/IING STD Restored/");values.put("is_pending",1);
  android.net.Uri target=resolver.insert(android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
  if(target==null)throw new IOException("Cannot create destination");
  boolean published=false;
