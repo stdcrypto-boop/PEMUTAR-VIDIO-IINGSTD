@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
  paint.setShader(new android.graphics.LinearGradient(0,0,360,108,new int[]{themeBg(),0xff28343e,themeBg()},null,android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(6,5,354,103,14,14,paint);paint.setShader(null);
  paint.setColor(accent);paint.setAlpha(55);c.save();c.rotate(-16,285,54);c.drawRoundRect(232,24,342,84,8,8,paint);paint.setColor(themeBg());for(int i=0;i<8;i++){c.drawRoundRect(237+i*13,28,245+i*13,35,2,2,paint);c.drawRoundRect(237+i*13,73,245+i*13,80,2,2,paint);}c.restore();
  paint.setColor(accent);paint.setAlpha(210);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(2);c.drawCircle(298,54,26,paint);paint.setStyle(android.graphics.Paint.Style.FILL);android.graphics.Path triangle=new android.graphics.Path();triangle.moveTo(291,42);triangle.lineTo(310,54);triangle.lineTo(291,66);triangle.close();c.drawPath(triangle,paint);
- paint.setAlpha(255);paint.setTypeface(android.graphics.Typeface.create("sans-serif-black",android.graphics.Typeface.BOLD_ITALIC));paint.setTextSize(32);float x=20;String word="IING STD";for(int i=0;i<word.length();i++){String letter=word.substring(i,i+1);c.drawText(letter,x,48+(float)Math.sin(i*0.95)*5,paint);x+=paint.measureText(letter);}
+ paint.setAlpha(255);paint.setTypeface(android.graphics.Typeface.create("cursive",android.graphics.Typeface.BOLD));paint.setTextSize(42);String word="IING STD";if(paint.measureText(word)>210)paint.setTextSize(42*210/paint.measureText(word));c.drawText(word,20,58,paint);
  paint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));paint.setTextSize(12);c.drawText("V I D E O   P L A Y E R",22,77,paint);c.restore();}
  }
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
