@@ -25,6 +25,18 @@ final class Vault {
  File result=new File(directory,tmp.getName().replace(".part",".enc"));if(!tmp.renameTo(result))throw new IOException("Commit failed");return result;
  }finally{if(tmp.exists())tmp.delete();}
  }
+ File[] entries(){File[] files=directory.listFiles((dir,name)->name.endsWith(".enc"));return files==null?new File[0]:files;}
+ void restore(File source,android.content.Context context,String name) throws Exception {
+ android.content.ContentResolver resolver=context.getContentResolver();
+ android.content.ContentValues values=new android.content.ContentValues();
+ values.put("_display_name",name);values.put("mime_type","video/mp4");values.put("relative_path","Movies/IING STD Restored/");values.put("is_pending",1);
+ android.net.Uri target=resolver.insert(android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY),values);
+ if(target==null)throw new IOException("Cannot create destination");
+ boolean published=false;
+ try {try(OutputStream out=resolver.openOutputStream(target)){if(out==null)throw new IOException("Cannot open destination");decrypt(source,out);}
+ values.clear();values.put("is_pending",0);if(resolver.update(target,values,null,null)!=1)throw new IOException("Cannot publish destination");published=true;
+ }finally{if(!published)resolver.delete(target,null,null);}
+ }
  void decrypt(File source,OutputStream destination) throws Exception {
  if(!directory.equals(source.getCanonicalFile().getParentFile())||!source.getName().endsWith(".enc"))throw new IOException("Invalid vault file");
  try(DataInputStream in=new DataInputStream(new FileInputStream(source))){byte[] iv=new byte[12];in.readFully(iv);Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){byte[] decoded=c.update(b,0,n);if(decoded!=null)destination.write(decoded);}byte[] last=c.doFinal();if(last!=null)destination.write(last);}
