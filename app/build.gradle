@@ -4,12 +4,14 @@ plugins {
 android {
     namespace 'id.std.video'
     compileSdk 35
+    buildToolsVersion '35.0.0'
+    ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId 'id.std.video'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '0.1'
+        versionCode 2
+        versionName '0.2-thumbnail-test'
         ndk {
             abiFilters 'arm64-v8a'
         }
@@ -20,7 +22,44 @@ android {
     }
 }
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation 'org.videolan.android:libvlc-all:3.6.0'
     implementation 'androidx.media3:media3-exoplayer:1.5.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
 }
+
+def ffmpegSource = layout.buildDirectory.dir('ffmpeg-source')
+def ffmpegBuild = layout.buildDirectory.dir('ffmpeg-build')
+def thumbnailJni = layout.buildDirectory.dir('generated/thumbnail-jni')
+def thumbnailNotices = layout.buildDirectory.dir('generated/thumbnail-notices')
+def ndkToolchain = androidComponents.sdkComponents.sdkDirectory.map {
+    it.dir('ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin')
+}
+android {
+    sourceSets.main.jniLibs.srcDir(thumbnailJni)
+    sourceSets.main.assets.srcDir(thumbnailNotices)
+}
+tasks.register('prepareThumbnailFfmpeg', Exec) {
+    inputs.file(rootProject.file('tools/prepare-thumbnail-ffmpeg.sh'))
+    outputs.dir(ffmpegSource)
+    commandLine 'bash', rootProject.file('tools/prepare-thumbnail-ffmpeg.sh'), ffmpegSource.get().asFile
+}
+tasks.register('buildThumbnailFfmpeg', Exec) {
+    dependsOn 'prepareThumbnailFfmpeg'
+    inputs.file(rootProject.file('tools/build-thumbnail-ffmpeg.sh'))
+    inputs.dir('src/main/cpp')
+    inputs.dir(ffmpegSource)
+    outputs.dir(thumbnailJni)
+    doFirst {
+        commandLine 'bash', rootProject.file('tools/build-thumbnail-ffmpeg.sh'),
+                ffmpegSource.get().asFile, ndkToolchain.get().asFile, ffmpegBuild.get().asFile,
+                thumbnailJni.get().file('arm64-v8a/libiing_thumbnail.so').asFile
+    }
+}
+tasks.register('copyThumbnailNotices', Sync) {
+    dependsOn 'prepareThumbnailFfmpeg'
+    from(ffmpegSource.map { it.file('COPYING.LGPLv2.1') }) { rename { 'FFmpeg-COPYING.LGPLv2.1.txt' } }
+    from(rootProject.file('tools/FFmpeg-NOTICE.txt'))
+    into thumbnailNotices
+}
+tasks.named('preBuild').configure { dependsOn 'buildThumbnailFfmpeg', 'copyThumbnailNotices' }

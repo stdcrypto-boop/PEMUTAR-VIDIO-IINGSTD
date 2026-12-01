@@ -12,8 +12,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK and thumbnail decoder
+        run: |
+          set -euo pipefail
+          cd app/build/outputs/apk/debug
+          APK=app-debug.apk
+          unzip -tq "$APK"
+          unzip -Z1 "$APK" | grep -Fx 'lib/arm64-v8a/libiing_thumbnail.so'
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: IING-STD-Video
-          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt

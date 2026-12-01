@@ -1,0 +1,5 @@
+This APK includes a dedicated FFmpeg 7.1.3 LGPL 2.1-or-later thumbnail decoder.
+FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/f46e514491172d15bd74b4abb1814cd2f05a763e
+Source, build flags, and JNI relinking instructions:
+https://github.com/stdcrypto-boop/PEMUTAR-VIDIO-IINGSTD/tree/thumbnail-refresh
+The playback libraries are separate from this thumbnail library.
