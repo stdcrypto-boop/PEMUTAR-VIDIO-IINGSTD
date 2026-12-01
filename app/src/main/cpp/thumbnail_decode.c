@@ -127,6 +127,8 @@ int decode_thumbnail(int fd, int64_t start, int64_t length, Thumbnail *result) {
         length = st.st_size - start;
     }
     if (length <= 0 || start > INT64_MAX - length) return 0;
+    /* This FFmpeg build is private to the thumbnail library. */
+    av_max_alloc(64 * 1024 * 1024);
     Source source = {fd, start, length, 0, 0, micros() + 2600000};
     AVIOContext *io = NULL;
     AVFormatContext *format = avformat_alloc_context();
@@ -145,7 +147,19 @@ int decode_thumbnail(int fd, int64_t start, int64_t length, Thumbnail *result) {
     format->max_analyze_duration = 1500000;
     format->max_streams = 32;
     if (avformat_open_input(&format, NULL, NULL, NULL) < 0) goto done;
-    if (avformat_find_stream_info(format, NULL) < 0) goto done;
+    format->max_probe_packets = 128;
+    format->fps_probe_size = 0;
+    unsigned streams = format->nb_streams;
+    AVDictionary **probe = av_calloc(streams, sizeof(*probe));
+    if (!probe && streams != 0) goto done;
+    for (unsigned i = 0; i < streams; i++) {
+        av_dict_set(&probe[i], "threads", "1", 0);
+        av_dict_set(&probe[i], "max_pixels", "16000000", 0);
+    }
+    int probed = avformat_find_stream_info(format, probe);
+    for (unsigned i = 0; i < streams; i++) av_dict_free(&probe[i]);
+    av_free(probe);
+    if (probed < 0) goto done;
     const AVCodec *codec = NULL;
     int video = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
     if (video < 0 || !codec) goto done;

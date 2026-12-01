@@ -62,8 +62,13 @@ public class MainActivity extends Activity {
  @Override protected void onStart(){
      super.onStart();
      started=true;
-     try{getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,true,libraryObserver);}
-     catch(RuntimeException ignored){}
+     try {
+         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,true,libraryObserver);
+         if(Build.VERSION.SDK_INT>=29) {
+             getContentResolver().registerContentObserver(
+                     MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),true,libraryObserver);
+         }
+     } catch(RuntimeException ignored){}
      if(previouslyStarted&&hasVideoAccess())scan(true);
      previouslyStarted=true;
      homeCovers.setPaused(playbackRoot!=null);
@@ -177,6 +182,6 @@ public class MainActivity extends Activity {
  protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==43){if(c==RESULT_OK){marking=false;marked.clear();}Toast.makeText(this,c==RESULT_OK?"Video dipindahkan ke rahasia":"Penghapusan dibatalkan; sumber tetap ada",Toast.LENGTH_LONG).show();scan();return;}if(r==42){if(c==RESULT_OK)showVault();return;}if(r==41){Clip item=securePending;securePending=null;if(c==RESULT_OK&&item!=null)encryptCopy(item);return;}if(r==31){if(c==RESULT_OK)try{applyRename();}catch(Exception e){Toast.makeText(this,"Rename gagal",Toast.LENGTH_LONG).show();}pendingRename=null;return;}if(r==33){if(c==RESULT_OK&&transfer!=null){try{ContentValues v=new ContentValues();v.put("relative_path",targetPath);int n=getContentResolver().update(transfer.uri,v,null,null);Toast.makeText(this,n>0?"Video dipindahkan":"Pindah gagal",Toast.LENGTH_SHORT).show();scan();}catch(Exception e){Toast.makeText(this,"Pindah gagal",Toast.LENGTH_LONG).show();}}transfer=null;return;}if(r==32){if(c==RESULT_OK){marking=false;marked.clear();}else mutationPending=false;Toast.makeText(this,c==RESULT_OK?(restoringTrash?"Video dipulihkan":"Video masuk tong sampah"):"Operasi dibatalkan",Toast.LENGTH_LONG).show();if(c==RESULT_OK)scan();return;}if(r==2&&c==RESULT_OK&&d!=null&&d.getData()!=null){playlist=new ArrayList<>();playlist.add(new Clip(d.getData(),"Video pilihan","",0));index=0;play();}}
  public void onBackPressed(){if(marking&&playbackRoot==null){clearMarks();return;}if(player!=null||fallback!=null){release();returnHome();return;}if(folder!=null){folder=null;favoritesOnly=false;savedSearch="";savedGridPosition=0;savedGridTop=0;returnVideo=null;search.setText("");filter();list.setSelection(0);folders();return;}if(favoritesOnly||search.length()>0){favoritesOnly=false;search.setText("");filter();list.setSelection(0);return;}super.onBackPressed();}
  public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){((ThreadPoolExecutor)thumbWorker).getQueue().clear();homeCovers.trim();}}
- protected void onStop(){started=false;getContentResolver().unregisterContentObserver(libraryObserver);ui.removeCallbacks(mediaRefresh);ui.removeCallbacks(visibleCovers);homeCovers.setPaused(true);if(playbackRoot==null&&!mutationPending&&!shown.isEmpty())rememberGrid();if(privatePlayerDialog!=null)privatePlayerDialog.dismiss();if(privateAlbumDialog!=null)privateAlbumDialog.dismiss();if(player!=null||fallback!=null){release();returnHome();}((ThreadPoolExecutor)thumbWorker).getQueue().clear();super.onStop();}
+ protected void onStop(){started=false;try{getContentResolver().unregisterContentObserver(libraryObserver);}catch(RuntimeException ignored){}ui.removeCallbacks(mediaRefresh);ui.removeCallbacks(visibleCovers);homeCovers.setPaused(true);if(playbackRoot==null&&!mutationPending&&!shown.isEmpty())rememberGrid();if(privatePlayerDialog!=null)privatePlayerDialog.dismiss();if(privateAlbumDialog!=null)privateAlbumDialog.dismiss();if(player!=null||fallback!=null){release();returnHome();}((ThreadPoolExecutor)thumbWorker).getQueue().clear();super.onStop();}
  protected void onDestroy(){dead=true;release();io.shutdownNow();thumbWorker.shutdownNow();homeCovers.close();ui.removeCallbacksAndMessages(null);super.onDestroy();}
 }
