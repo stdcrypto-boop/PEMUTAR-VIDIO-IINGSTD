@@ -26,3 +26,20 @@ legacy AVI/MPEG, then scroll, relaunch, and add/move/remove an indexed video.
 A genuinely dark clip can still have a dark thumbnail. Unsupported codecs,
 nonseekable providers, corrupt files, and Android media indexing can limit
 thumbnail availability. The ARM64 candidate requires Android 8 or newer.
+
+## 0.3 — physical feedback and thumbnail throughput
+
+The 0.2 APK displayed AVI covers on the Redmi with a 715-item library, but
+part of the grid loaded slowly. The 0.2 source is preserved in
+`backup-thumbnail-physical-tested`.
+
+The existing FFmpeg AVI decoder now runs first for AVI files. It reads the
+opening frame without a full metadata probe when the container header gives
+the codec and dimensions. Android and alternate-frame fallbacks remain.
+Viewport requests are throttled instead of repeatedly postponed on scroll.
+A single worker fills the rest of the cache gradually when the viewport is
+idle, with a pause during playback, battery saver or moderate thermal load.
+Successful covers move from the previous cache into persistent app storage
+when possible. Cache remains capped at 96 MiB or 6,000 entries, and key
+changes purge outdated images. Failed inputs are skipped temporarily across
+restarts; a changed file gets a new key and can be tried immediately.

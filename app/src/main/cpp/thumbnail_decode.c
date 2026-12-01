@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -147,19 +148,31 @@ int decode_thumbnail(int fd, int64_t start, int64_t length, Thumbnail *result) {
     format->max_analyze_duration = 1500000;
     format->max_streams = 32;
     if (avformat_open_input(&format, NULL, NULL, NULL) < 0) goto done;
-    format->max_probe_packets = 128;
-    format->fps_probe_size = 0;
-    unsigned streams = format->nb_streams;
-    AVDictionary **probe = av_calloc(streams, sizeof(*probe));
-    if (!probe && streams != 0) goto done;
-    for (unsigned i = 0; i < streams; i++) {
-        av_dict_set(&probe[i], "threads", "1", 0);
-        av_dict_set(&probe[i], "max_pixels", "16000000", 0);
+    int avi = format->iformat && strcmp(format->iformat->name, "avi") == 0;
+    int avi_header_ready = 0;
+    if (avi) for (unsigned i = 0; i < format->nb_streams; ++i) {
+        AVCodecParameters *parameters = format->streams[i]->codecpar;
+        if (parameters->codec_type == AVMEDIA_TYPE_VIDEO && parameters->width > 0 &&
+            parameters->height > 0 && avcodec_find_decoder(parameters->codec_id)) {
+            avi_header_ready = 1;
+            break;
+        }
     }
-    int probed = avformat_find_stream_info(format, probe);
-    for (unsigned i = 0; i < streams; i++) av_dict_free(&probe[i]);
-    av_free(probe);
-    if (probed < 0) goto done;
+    if (!avi_header_ready) {
+        format->max_probe_packets = 128;
+        format->fps_probe_size = 0;
+        unsigned streams = format->nb_streams;
+        AVDictionary **probe = av_calloc(streams, sizeof(*probe));
+        if (!probe && streams != 0) goto done;
+        for (unsigned i = 0; i < streams; i++) {
+            av_dict_set(&probe[i], "threads", "1", 0);
+            av_dict_set(&probe[i], "max_pixels", "16000000", 0);
+        }
+        int probed = avformat_find_stream_info(format, probe);
+        for (unsigned i = 0; i < streams; i++) av_dict_free(&probe[i]);
+        av_free(probe);
+        if (probed < 0) goto done;
+    }
     const AVCodec *codec = NULL;
     int video = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
     if (video < 0 || !codec) goto done;
@@ -188,8 +201,10 @@ int decode_thumbnail(int fd, int64_t start, int64_t length, Thumbnail *result) {
     const int fractions[] = {18, 50, 0};
     int best = -1, decoded_frames = 0;
     for (int attempt = 0; attempt < 3 && !interrupted(&source) && decoded_frames < FRAME_BUDGET; attempt++) {
-        int64_t target = duration > 0 ? av_sat_add64(origin, av_rescale(duration, fractions[attempt], 100)) : origin;
-        if (av_seek_frame(format, video, target, AVSEEK_FLAG_BACKWARD) < 0 && attempt > 0) continue;
+        int fraction = avi && attempt == 0 ? 0 : fractions[attempt];
+        int64_t target = duration > 0 ? av_sat_add64(origin, av_rescale(duration, fraction, 100)) : origin;
+        if (!(avi && attempt == 0) &&
+            av_seek_frame(format, video, target, AVSEEK_FLAG_BACKWARD) < 0 && attempt > 0) continue;
         avcodec_flush_buffers(decode);
         for (int packets = 0; packets < 220 && !interrupted(&source) && decoded_frames < FRAME_BUDGET; packets++) {
             int end = av_read_frame(format, packet) < 0;
@@ -214,7 +229,8 @@ int decode_thumbnail(int fd, int64_t start, int64_t length, Thumbnail *result) {
                         best = points;
                     } else free_thumbnail(&candidate);
                     if (best >= 10000) goto done;
-                    if (stamp == AV_NOPTS_VALUE || stamp >= target) try_next = 1;
+                    if (!(avi && attempt == 0 && decoded_frames < 32) &&
+                        (stamp == AV_NOPTS_VALUE || stamp >= target)) try_next = 1;
                 }
                 av_frame_unref(frame);
                 if (try_next) break;

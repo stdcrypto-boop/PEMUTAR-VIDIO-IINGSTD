@@ -10,7 +10,8 @@ public class MainActivity extends Activity {
  }
  private HomeThumbnails homeCovers;
  private boolean started, previouslyStarted;
- private final Runnable visibleCovers=this::loadVisibleCovers;
+ private boolean coverUpdateQueued;
+ private final Runnable visibleCovers=()->{coverUpdateQueued=false;loadVisibleCovers();};
  private final Runnable mediaRefresh=()->{if(started&&hasVideoAccess())scan(true);};
  private final android.database.ContentObserver libraryObserver=new android.database.ContentObserver(ui){
      @Override public void onChange(boolean selfChange){mediaChanged();}
@@ -31,9 +32,9 @@ public class MainActivity extends Activity {
      return started&&!dead&&playbackRoot==null&&player==null&&fallback==null&&list!=null;
  }
  private void scheduleCovers(){
-     if(!homeCanLoad())return;
-     ui.removeCallbacks(visibleCovers);
-     ui.postDelayed(visibleCovers,65);
+     if(!homeCanLoad()||coverUpdateQueued)return;
+     coverUpdateQueued=true;
+     ui.postDelayed(visibleCovers,48);
  }
  private ImageView coverView(View child){return (ImageView)((LinearLayout)child).getChildAt(0);}
  private void showCover(String key,android.graphics.Bitmap bitmap){
@@ -55,7 +56,7 @@ public class MainActivity extends Activity {
          if(clip.coverKey==null||!clip.coverKey.equals(image.getTag()))continue;
          android.graphics.Bitmap cached=homeCovers.cached(clip.coverKey);
          if(cached!=null){image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageBitmap(cached);}
-         else visible.add(new HomeThumbnails.Request(clip.uri,clip.coverKey,clip.duration));
+         else visible.add(new HomeThumbnails.Request(clip.uri,clip.coverKey,clip.duration,clip.name));
      }
      homeCovers.visible(visible);
  }
@@ -120,6 +121,7 @@ public class MainActivity extends Activity {
  void rememberMutation(){if(mutationPending)return;restoreSequence++;returnVideo=null;rememberGrid();mutationPosition=savedGridPosition;mutationTop=savedGridTop;mutationAnchor=shown.isEmpty()?null:shown.get(Math.min(mutationPosition,shown.size()-1)).uri.toString();mutationPending=true;}
  void scan(){ui.removeCallbacks(mediaRefresh);scan(false);}
  void scan(boolean quiet){int token=++generation;if(!quiet)status.setText("Memuat video…");io.execute(()->{ArrayList<Clip> found=new ArrayList<>();Set<String> keys=new HashSet<>();
+ ArrayList<HomeThumbnails.Request> covers=new ArrayList<>();
  Uri u=Build.VERSION.SDK_INT>=29?MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY):MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
  String[] columns=Build.VERSION.SDK_INT>=30
      ?new String[]{"_id","_display_name","bucket_display_name","duration","date_modified","_size","generation_modified"}
@@ -134,6 +136,7 @@ public class MainActivity extends Activity {
                      cursor.getLong(5),Build.VERSION.SDK_INT>=30?cursor.getLong(6):0,
                      clip.duration,clip.name,clip.folder);
              keys.add(clip.coverKey);found.add(clip);
+             covers.add(new HomeThumbnails.Request(clip.uri,clip.coverKey,clip.duration,clip.name));
          }
          complete=!dead;
      }
@@ -141,7 +144,7 @@ public class MainActivity extends Activity {
  final boolean valid=complete;
  ui.post(()->{if(dead||token!=generation)return;
  if(!valid){if(!quiet)status.setText("Video tidak dapat dimuat.");return;}
- homeCovers.reconcile(keys);all.clear();all.addAll(found);if(player==null&&fallback==null){if(mutationPending){savedGridPosition=mutationPosition;savedGridTop=mutationTop;returnVideo=mutationAnchor;HashSet<String> remaining=new HashSet<>();for(Clip c:found)remaining.add(c.uri.toString());for(int n=mutationPosition;n<shown.size();n++){if(remaining.contains(shown.get(n).uri.toString())){returnVideo=shown.get(n).uri.toString();break;}}mutationPending=false;}else if(returnVideo==null&&!shown.isEmpty())rememberGrid();filter();list.requestFocus();restoreGrid();}else pendingHomeRefresh=true;});});}
+ homeCovers.reconcile(keys,covers);all.clear();all.addAll(found);if(player==null&&fallback==null){if(mutationPending){savedGridPosition=mutationPosition;savedGridTop=mutationTop;returnVideo=mutationAnchor;HashSet<String> remaining=new HashSet<>();for(Clip c:found)remaining.add(c.uri.toString());for(int n=mutationPosition;n<shown.size();n++){if(remaining.contains(shown.get(n).uri.toString())){returnVideo=shown.get(n).uri.toString();break;}}mutationPending=false;}else if(returnVideo==null&&!shown.isEmpty())rememberGrid();filter();list.requestFocus();restoreGrid();}else pendingHomeRefresh=true;});});}
  void filter(){if(adapter==null)return;shown.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);for(Clip c:all)if((folder==null||Objects.equals(folder,c.folder))&&(!favoritesOnly||prefs.getBoolean("fav:"+c.uri,false))&&String.valueOf(c.name).toLowerCase(Locale.ROOT).contains(q))shown.add(c);status.setText(shown.size()+" video");if(markBar!=null)markBar.setVisibility(marking?View.VISIBLE:View.GONE);adapter.notifyDataSetChanged();scheduleCovers();}
  void rename(Clip c){rememberMutation();EditText field=new EditText(this);field.setSingleLine();field.setText(c.name);new AlertDialog.Builder(this).setTitle("Nama video").setView(field).setNegativeButton("Batal",null).setPositiveButton("Simpan",(d,w)->{String n=field.getText().toString().trim();if(n.isEmpty()||n.contains("/")||n.contains("\\"))return;pendingRename=c;pendingName=n;try{applyRename();}catch(SecurityException e){try{if(Build.VERSION.SDK_INT>=30)startIntentSenderForResult(MediaStore.createWriteRequest(getContentResolver(),Collections.singletonList(c.uri)).getIntentSender(),31,null,0,0,0);else Toast.makeText(this,"Tidak ada izin mengubah file",Toast.LENGTH_LONG).show();}catch(Exception ex){Toast.makeText(this,"Izin gagal",Toast.LENGTH_LONG).show();}}}).show();}
  Clip pendingRename;String pendingName;
@@ -182,6 +185,6 @@ public class MainActivity extends Activity {
  protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==43){if(c==RESULT_OK){marking=false;marked.clear();}Toast.makeText(this,c==RESULT_OK?"Video dipindahkan ke rahasia":"Penghapusan dibatalkan; sumber tetap ada",Toast.LENGTH_LONG).show();scan();return;}if(r==42){if(c==RESULT_OK)showVault();return;}if(r==41){Clip item=securePending;securePending=null;if(c==RESULT_OK&&item!=null)encryptCopy(item);return;}if(r==31){if(c==RESULT_OK)try{applyRename();}catch(Exception e){Toast.makeText(this,"Rename gagal",Toast.LENGTH_LONG).show();}pendingRename=null;return;}if(r==33){if(c==RESULT_OK&&transfer!=null){try{ContentValues v=new ContentValues();v.put("relative_path",targetPath);int n=getContentResolver().update(transfer.uri,v,null,null);Toast.makeText(this,n>0?"Video dipindahkan":"Pindah gagal",Toast.LENGTH_SHORT).show();scan();}catch(Exception e){Toast.makeText(this,"Pindah gagal",Toast.LENGTH_LONG).show();}}transfer=null;return;}if(r==32){if(c==RESULT_OK){marking=false;marked.clear();}else mutationPending=false;Toast.makeText(this,c==RESULT_OK?(restoringTrash?"Video dipulihkan":"Video masuk tong sampah"):"Operasi dibatalkan",Toast.LENGTH_LONG).show();if(c==RESULT_OK)scan();return;}if(r==2&&c==RESULT_OK&&d!=null&&d.getData()!=null){playlist=new ArrayList<>();playlist.add(new Clip(d.getData(),"Video pilihan","",0));index=0;play();}}
  public void onBackPressed(){if(marking&&playbackRoot==null){clearMarks();return;}if(player!=null||fallback!=null){release();returnHome();return;}if(folder!=null){folder=null;favoritesOnly=false;savedSearch="";savedGridPosition=0;savedGridTop=0;returnVideo=null;search.setText("");filter();list.setSelection(0);folders();return;}if(favoritesOnly||search.length()>0){favoritesOnly=false;search.setText("");filter();list.setSelection(0);return;}super.onBackPressed();}
  public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){((ThreadPoolExecutor)thumbWorker).getQueue().clear();homeCovers.trim();}}
- protected void onStop(){started=false;try{getContentResolver().unregisterContentObserver(libraryObserver);}catch(RuntimeException ignored){}ui.removeCallbacks(mediaRefresh);ui.removeCallbacks(visibleCovers);homeCovers.setPaused(true);if(playbackRoot==null&&!mutationPending&&!shown.isEmpty())rememberGrid();if(privatePlayerDialog!=null)privatePlayerDialog.dismiss();if(privateAlbumDialog!=null)privateAlbumDialog.dismiss();if(player!=null||fallback!=null){release();returnHome();}((ThreadPoolExecutor)thumbWorker).getQueue().clear();super.onStop();}
+ protected void onStop(){started=false;try{getContentResolver().unregisterContentObserver(libraryObserver);}catch(RuntimeException ignored){}ui.removeCallbacks(mediaRefresh);ui.removeCallbacks(visibleCovers);coverUpdateQueued=false;homeCovers.setPaused(true);if(playbackRoot==null&&!mutationPending&&!shown.isEmpty())rememberGrid();if(privatePlayerDialog!=null)privatePlayerDialog.dismiss();if(privateAlbumDialog!=null)privateAlbumDialog.dismiss();if(player!=null||fallback!=null){release();returnHome();}((ThreadPoolExecutor)thumbWorker).getQueue().clear();super.onStop();}
  protected void onDestroy(){dead=true;release();io.shutdownNow();thumbWorker.shutdownNow();homeCovers.close();ui.removeCallbacksAndMessages(null);super.onDestroy();}
 }
