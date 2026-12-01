@@ -12,7 +12,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+      - name: Make pinned Android NDK available
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -r "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+          if [ -x "$sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" ]; then
+            exit 0
+          fi
+          overlay="$RUNNER_TEMP/thumbnail-sdk"
+          mkdir -p "$overlay/ndk"
+          for component in platforms build-tools platform-tools licenses; do
+            if [ -e "$sdk/$component" ]; then ln -s "$sdk/$component" "$overlay/$component"; fi
+          done
+          archive="$RUNNER_TEMP/android-ndk-r27c.zip"
+          curl --fail --location --retry 2 --output "$archive" https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+          echo "59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc  $archive" | sha256sum -c -
+          unzip -q "$archive" -d "$overlay/ndk"
+          mv "$overlay/ndk/android-ndk-r27c" "$overlay/ndk/27.2.12479018"
+          echo "ANDROID_HOME=$overlay" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$overlay" >> "$GITHUB_ENV"
       - run: gradle :app:testDebugUnitTest :app:assembleDebug
       - name: Verify APK and thumbnail decoder
         run: |
